@@ -37,7 +37,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Cache admin-web node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: admin-web/node_modules
           key: ${{ runner.os }}-admin-web-${{ hashFiles('admin-web/package-lock.json') }}
