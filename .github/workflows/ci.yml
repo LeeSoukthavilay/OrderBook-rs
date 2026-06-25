@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install kubectl + kustomize
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@v5
       - name: kubeval manifests
         run: |
           for f in k8s/*.yaml; do
