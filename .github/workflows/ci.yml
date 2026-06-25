@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────────
+  # Build + test all Rust services + library
+  # ─────────────────────────────────────────────────────────────────────
+  rust:
+    name: Rust build & test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: trading
+          POSTGRES_PASSWORD: trading
+          POSTGRES_DB: trading
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trading -d trading"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache admin-web node_modules
+        uses: actions/cache@v4
+        with:
+          path: admin-web/node_modules
+          key: ${{ runner.os }}-admin-web-${{ hashFiles('admin-web/package-lock.json') }}
+
+      - name: Build all Rust crates
+        run: cargo build --release --workspace
+
+      - name: Run library tests
+        run: cargo test --release --workspace --exclude admin-web
+
+      - name: Run admin-web type-check + build
+        run: |
+          cd admin-web
+          npm ci || npm install
+          npm run build
+
+      - name: Lint (cargo fmt + clippy)
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace -- -D warnings
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Validate docker-compose.yml structure
+  # ─────────────────────────────────────────────────────────────────────
+  docker-compose:
+    name: Validate docker-compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose
+        run: |
+          docker compose config -q
+          docker compose -f observability/docker-compose.yml config -q
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Validate k8s manifests
+  # ─────────────────────────────────────────────────────────────────────
+  k8s:
+    name: Validate k8s manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kubectl + kustomize
+        uses: azure/setup-kubectl@v4
+      - name: kubeval manifests
+        run: |
+          for f in k8s/*.yaml; do
+            echo "Validating $f"
+            kubectl apply --dry-run=client -f "$f"
+          done

@@ -1,0 +1,10 @@
+---
+# K8s manifests for the OrderBook-rs distributed trading platform.
+# Apply: kubectl apply -f k8s/
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orderbook
+  labels:
+    app.kubernetes.io/part-of: orderbook-rs

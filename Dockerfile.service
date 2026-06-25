@@ -1,0 +1,30 @@
+# Multi-stage Dockerfile for any Rust service in services/*.
+# Build with:  docker build --build-arg SERVICE=mock-venue -f Dockerfile.service -t mock-venue .
+# Or use docker-compose which passes the SERVICE arg.
+
+ARG RUST_VERSION=1.91
+
+FROM rust:${RUST_VERSION} AS builder
+WORKDIR /app
+
+# Cache deps
+COPY Cargo.toml Cargo.lock ./
+COPY services ./services
+COPY src ./src
+COPY examples ./examples
+# Build only the requested service binary
+ARG SERVICE
+RUN cargo build --release --bin ${SERVICE}
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG SERVICE
+COPY --from=builder /app/target/release/${SERVICE} /usr/local/bin/${SERVICE}
+
+ENV RUST_LOG=info
+EXPOSE 8000
+ENTRYPOINT ["/bin/sh", "-c"]
+CMD ["${SERVICE}"]

@@ -1,0 +1,171 @@
+# Generic Rust service deployment template — instances are created per service.
+# All services share the same image build (Dockerfile.service) but with a
+# SERVICE arg selecting the binary at build time.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-venue
+  namespace: orderbook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mock-venue
+  template:
+    metadata:
+      labels:
+        app: mock-venue
+    spec:
+      containers:
+        - name: mock-venue
+          image: orderbook-rs/services:latest
+          args: ["--service=mock-venue"]
+          ports:
+            - containerPort: 8001
+          env:
+            - { name: PORT, value: "8001" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: RUST_LOG, value: "info,mock_venue=debug" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-venue
+  namespace: orderbook
+spec:
+  selector: { app: mock-venue }
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: matching-btc
+  namespace: orderbook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: matching-btc
+  template:
+    metadata:
+      labels:
+        app: matching-btc
+    spec:
+      containers:
+        - name: matching-btc
+          image: orderbook-rs/services:latest
+          args: ["--service=matching-btc-usd-perp"]
+          ports:
+            - containerPort: 8002
+          env:
+            - { name: PORT, value: "8002" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: matching-btc
+  namespace: orderbook
+spec:
+  selector: { app: matching-btc }
+  ports:
+    - port: 8002
+      targetPort: 8002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: matching-eth
+  namespace: orderbook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: matching-eth
+  template:
+    metadata:
+      labels:
+        app: matching-eth
+    spec:
+      containers:
+        - name: matching-eth
+          image: orderbook-rs/services:latest
+          args: ["--service=matching-eth-usd-perp"]
+          ports:
+            - containerPort: 8003
+          env:
+            - { name: PORT, value: "8003" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: matching-eth
+  namespace: orderbook
+spec:
+  selector: { app: matching-eth }
+  ports:
+    - port: 8003
+      targetPort: 8003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin-api
+  namespace: orderbook
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: admin-api
+  template:
+    metadata:
+      labels:
+        app: admin-api
+    spec:
+      containers:
+        - name: admin-api
+          image: orderbook-rs/services:latest
+          args: ["--service=admin-api"]
+          ports:
+            - containerPort: 8008
+          env:
+            - { name: PORT, value: "8008" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: DATABASE_URL } }
+            - { name: MOCK_VENUE_URL, value: "http://mock-venue:8001" }
+            - { name: MATCHING_BTC_USD_PERP_URL, value: "http://matching-btc:8002" }
+            - { name: MATCHING_ETH_USD_PERP_URL, value: "http://matching-eth:8003" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin-api
+  namespace: orderbook
+spec:
+  selector: { app: admin-api }
+  ports:
+    - port: 8008
+      targetPort: 8008
+---
+apiVersion: apps/v1
+kind: Ingress
+metadata:
+  name: admin-api
+  namespace: orderbook
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: admin-api, port: { number: 8008 } } }
+          - path: /ws
+            pathType: Prefix
+            backend: { service: { name: admin-api, port: { number: 8008 } } }

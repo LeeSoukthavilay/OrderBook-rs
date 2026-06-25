@@ -1,0 +1,25 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'admin-api'
+    metrics_path: /metrics
+    static_configs:
+      # When running outside Docker Compose, use localhost.
+      # Override in Docker with the appropriate service DNS.
+      - targets:
+          - 'admin-api:8008'
+          - 'localhost:8008'  # for local dev
+
+  - job_name: 'matching-btc'
+    metrics_path: /healthz
+    static_configs:
+      - targets:
+          - 'matching-btc-usd-perp:8002'
+
+  - job_name: 'matching-eth'
+    metrics_path: /healthz
+    static_configs:
+      - targets:
+          - 'matching-eth-usd-perp:8003'

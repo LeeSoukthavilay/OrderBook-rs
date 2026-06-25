@@ -1,0 +1,19 @@
+[package]
+name = "risk-service"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "risk-service"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+orderbook-rs = { workspace = true }

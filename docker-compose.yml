@@ -1,0 +1,264 @@
+services:
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Infrastructure: NATS JetStream (message bus)
+  # ─────────────────────────────────────────────────────────────────────
+  nats:
+    image: nats:2.10-alpine
+    container_name: nats
+    command: ["--jetstream", "--store_dir=/data", "--http_port=8222"]
+    ports:
+      - "4222:4222"   # client
+      - "8222:8222"   # monitoring
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Layer 1: External (mock exchange)
+  # ─────────────────────────────────────────────────────────────────────
+  mock-venue:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: mock-venue }
+    container_name: mock-venue
+    environment:
+      - PORT=8001
+      - RUST_LOG=info,mock_venue=debug
+      - NATS_URL=nats://nats:4222
+    ports: ["8001:8001"]
+    depends_on:
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8001/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Layer 2: Matching (per-symbol)
+  # ─────────────────────────────────────────────────────────────────────
+  matching-btc-usd-perp:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: matching-btc-usd-perp }
+    container_name: matching-btc-usd-perp
+    environment:
+      - PORT=8002
+      - RUST_LOG=info,matching_btc_usd_perp=debug
+    ports: ["8002:8002"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8002/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  matching-eth-usd-perp:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: matching-eth-usd-perp }
+    container_name: matching-eth-usd-perp
+    environment:
+      - PORT=8003
+      - RUST_LOG=info,matching_eth_usd_perp=debug
+    ports: ["8003:8003"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8003/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Layer 2 cont.: Risk, Data
+  # ─────────────────────────────────────────────────────────────────────
+  risk-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: risk-service }
+    container_name: risk-service
+    environment:
+      - PORT=8004
+      - RUST_LOG=info,risk_service=debug
+    ports: ["8004:8004"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8004/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  market-data-router:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: market-data-router }
+    container_name: market-data-router
+    environment:
+      - PORT=8005
+      - RUST_LOG=info,market_data_router=debug
+    ports: ["8005:8005"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8005/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Layer 3: Strategy & Hedging
+  # ─────────────────────────────────────────────────────────────────────
+  hedger:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: hedger }
+    container_name: hedger
+    environment:
+      - PORT=8006
+      - RUST_LOG=info,hedger=debug
+    ports: ["8006:8006"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8006/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  strategy-manager:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: strategy-manager }
+    container_name: strategy-manager
+    environment:
+      - PORT=8007
+      - RUST_LOG=info,strategy_manager=debug
+    ports: ["8007:8007"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8007/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Layer 4: Admin & Auth
+  # ─────────────────────────────────────────────────────────────────────
+  admin-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: admin-api }
+    container_name: admin-api
+    environment:
+      - PORT=8008
+      - RUST_LOG=info,admin_api=debug
+      - NATS_URL=nats://nats:4222
+      - DATABASE_URL=postgres://trading:trading@postgres:5432/trading
+      # Service registry URLs (admin-api pings these to aggregate health)
+      - MOCK_VENUE_URL=http://mock-venue:8001
+      - MATCHING_BTC_USD_PERP_URL=http://matching-btc-usd-perp:8002
+      - MATCHING_ETH_USD_PERP_URL=http://matching-eth-usd-perp:8003
+      - RISK_SERVICE_URL=http://risk-service:8004
+      - MARKET_DATA_ROUTER_URL=http://market-data-router:8005
+      - HEDGER_URL=http://hedger:8006
+      - STRATEGY_MANAGER_URL=http://strategy-manager:8007
+      - AUTH_SERVICE_URL=http://auth-service:8010
+    ports: ["8008:8008"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8008/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+    depends_on:
+      mock-venue:
+        condition: service_healthy
+      matching-btc-usd-perp:
+        condition: service_healthy
+      matching-eth-usd-perp:
+        condition: service_healthy
+      risk-service:
+        condition: service_healthy
+      market-data-router:
+        condition: service_healthy
+      hedger:
+        condition: service_healthy
+      strategy-manager:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args: { SERVICE: auth-service }
+    container_name: auth-service
+    environment:
+      - PORT=8010
+      - RUST_LOG=info,auth_service=debug
+    ports: ["8010:8010"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8010/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Infrastructure: Postgres + TimescaleDB (relational + time-series)
+  # ─────────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:18-alpine
+    container_name: postgres
+    environment:
+      - POSTGRES_USER=trading
+      - POSTGRES_PASSWORD=trading
+      - POSTGRES_DB=trading
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trading -d trading"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Admin Web UI
+  # ─────────────────────────────────────────────────────────────────────
+  admin-web:
+    build:
+      context: ./admin-web
+      dockerfile: Dockerfile
+    container_name: admin-web
+    environment:
+      - VITE_ADMIN_API_TARGET=http://admin-api:8008
+    ports: ["5173:80"]
+    depends_on:
+      - admin-api
+    restart: unless-stopped
+
+volumes:
+  nats-data:
+  pg-data:
